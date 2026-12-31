@@ -1,125 +1,80 @@
 'use strict';
-document.documentElement.classList.add('js');
-const toggle = document.querySelector('.menu-toggle');
-const nav = document.querySelector('#nav');
-function closeNav() { nav.classList.remove('is-open'); toggle.setAttribute('aria-expanded', 'false'); }
-toggle.addEventListener('click', () => { const open = toggle.getAttribute('aria-expanded') !== 'true'; toggle.setAttribute('aria-expanded', String(open)); nav.classList.toggle('is-open', open); });
-nav.querySelectorAll('a').forEach(link => link.addEventListener('click', closeNav));
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.classList.contains('is-open')) { closeNav(); toggle.focus(); } });
-const lightbox = document.querySelector('#lightbox');
-const lightboxImage = document.querySelector('#lightbox-image');
-const caption = document.querySelector('#lightbox-caption');
-const position = document.querySelector('#photo-position');
-let previousFocus;
-let album = [];
-let photoIndex = 0;
-function showPhoto(index) {
-  photoIndex = (index + album.length) % album.length;
-  const button = album[photoIndex];
-  lightboxImage.removeAttribute('style');
-  lightboxImage.dataset.rotate = button.dataset.rotate || '0';
-  lightboxImage.src = button.dataset.image;
-  lightboxImage.alt = button.querySelector('img').alt;
-  caption.textContent = button.dataset.caption;
-  position.textContent = `${photoIndex + 1} / ${album.length}`;
-  if (lightboxImage.complete) fitPhotographs();
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+const menu=$('#menu'),nav=$('nav'),dialog=$('dialog'),pages=all('.page');
+function setMenu(open){menu.setAttribute('aria-expanded',open);nav.classList.toggle('open',open)}
+menu.onclick=()=>setMenu(!nav.classList.contains('open'));
+document.addEventListener('click',e=>{if(!menu.contains(e.target))setMenu(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&nav.classList.contains('open')){setMenu(false);menu.focus()}});
+const slides=all('.slide'),motion=matchMedia('(prefers-reduced-motion: reduce)'),pause=$('#pause');
+let slide=0,paused=motion.matches,timer,hover=false;
+$('#dots').innerHTML='<i></i>'.repeat(slides.length);
+function show(index){
+ slide=(index+slides.length)%slides.length;
+ slides.forEach((el,i)=>{el.classList.toggle('active',i===slide);el.setAttribute('aria-hidden',i!==slide)});
+ all('#dots i').forEach((el,i)=>el.classList.toggle('now',i===slide));
+ $('#caption').textContent=slides[slide].dataset.label;
 }
-document.querySelectorAll('[data-image]').forEach(button => button.addEventListener('click', () => {
-  previousFocus = button;
-  const gallery = button.closest('.gallery-expanded');
-  const candidates = gallery ? [...gallery.querySelectorAll('figure:not([hidden]) [data-image]')] : [...document.querySelectorAll('[data-image]')];
-  const seen = new Set();
-  album = candidates.filter(item => { if (seen.has(item.dataset.image)) return false; seen.add(item.dataset.image); return true; });
-  showPhoto(album.findIndex(item => item.dataset.image === button.dataset.image));
-  lightbox.showModal();
-  fitPhotographs();
-  document.body.style.overflow = 'hidden';
-}));
-document.querySelector('#photo-previous').addEventListener('click', () => showPhoto(photoIndex - 1));
-document.querySelector('#photo-next').addEventListener('click', () => showPhoto(photoIndex + 1));
-lightbox.addEventListener('keydown', e => {
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); showPhoto(photoIndex + (e.key === 'ArrowRight' ? 1 : -1)); }
+function schedule(){
+ clearInterval(timer);
+ pause.setAttribute('aria-label',paused?'Play slideshow':'Pause slideshow');
+ pause.querySelector('svg').innerHTML=paused?'<path d="M7 5v14l12-7z"/>':'<path d="M9 6v12M15 6v12"/>';
+ if(!paused&&!document.hidden&&!$('#home').hidden&&!hover)timer=setInterval(()=>show(slide+1),8500);
+}
+function step(delta){paused=true;show(slide+delta);schedule()}
+$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
+pause.onclick=()=>{paused=!paused;hover=false;schedule()};
+const ctrls=$('.cover .controls');
+ctrls.onmouseenter=()=>{hover=true;schedule()};ctrls.onmouseleave=()=>{hover=false;schedule()};
+ctrls.onfocusin=()=>clearInterval(timer);ctrls.onfocusout=()=>schedule();
+motion.onchange=()=>{paused=motion.matches;schedule()};document.addEventListener('visibilitychange',schedule);show(0);
+let start;
+$('.cover').addEventListener('touchstart',e=>start=e.touches[0],{passive:true});
+$('.cover').addEventListener('touchend',e=>{if(!start)return;let dx=e.changedTouches[0].clientX-start.clientX;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(e.changedTouches[0].clientY-start.clientY))step(dx<0?1:-1);start=null},{passive:true});
+function lattice(){
+ const canvas=$('#lattice'),w=canvas.clientWidth,h=canvas.clientHeight;if(!w)return;
+ const d=Math.min(devicePixelRatio,2);canvas.width=w*d;canvas.height=h*d;
+ const ctx=canvas.getContext('2d');ctx.scale(d,d);let seed=1189;const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+ const points=Array.from({length:65},()=>[rand()*w,rand()*h]);
+ for(const [x,y] of points){
+ let alpha=.24*Math.pow(Math.abs(x/w-.4)*1.55,1.5);
+ for(const [a,b] of points){
+ if(a<x&&Math.hypot(a-x,b-y)<132){ctx.strokeStyle='rgba(107,213,226,'+alpha*.55+')';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke()}
+ }
+ ctx.fillStyle='rgba(118,226,230,'+alpha*1.8+')';ctx.beginPath();ctx.arc(x,y,1.2+rand()*2,0,Math.PI*2);ctx.fill()
+ }
+}
+new ResizeObserver(lattice).observe($('.hero'));
+const alias={writing:'publications',background:'experience','publication-lgto':'publications',main:'home'};
+function route(){
+ const hash=location.hash.slice(1);
+ if(hash==='content'){$('main').focus();return}
+ const page=pages.find(p=>p.id===(alias[hash]||hash))||$('#home');
+ if(dialog.open)dialog.close();
+ pages.forEach(s=>s.hidden=s!==page);
+ const selected=['lgto','lnto','alloys','cryogenics','expertise'].includes(page.id)?'research':page.id;
+ all('nav a').forEach(a=>{if(a.hash==='#'+selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ document.title=page.id==='home'?'Govind Unnikrishnan | Experimental Condensed Matter Physics':page.querySelector('h1').textContent+' | Govind Unnikrishnan';
+ setMenu(false);schedule();if(hash)$('main').focus({preventScroll:true});window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',route);route();
+document.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.hash&&a.hash===location.hash&&a.getAttribute('href').startsWith('#'))route()});
+const items=all('#gallery figure');
+all('[data-filter]').forEach(b=>b.onclick=()=>{
+ all('[data-filter]').forEach(el=>el.setAttribute('aria-pressed',el===b));
+ items.forEach(el=>el.hidden=b.dataset.filter!=='all'&&el.dataset.type!==b.dataset.filter);
+ $('#count').textContent=items.filter(el=>!el.hidden).length+' photographs'
 });
-lightbox.querySelector('.close-dialog').addEventListener('click', () => lightbox.close());
-lightbox.addEventListener('click', e => { if (e.target === lightbox) { const rect = lightbox.getBoundingClientRect(); if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) lightbox.close(); } });
-lightbox.addEventListener('close', () => { document.body.style.overflow = ''; previousFocus?.focus(); });
-const filters = document.querySelectorAll('[data-filter]');
-const galleryFigures = document.querySelectorAll('.gallery-expanded figure');
-filters.forEach(button => button.addEventListener('click', () => {
-  const category = button.dataset.filter;
-  filters.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-  let count = 0;
-  galleryFigures.forEach(figure => { figure.hidden = category !== 'all' && figure.dataset.category !== category; if (!figure.hidden) count++; });
-  document.querySelector('#gallery-status').textContent = `${count} photographs`;
-  fitPhotographs();
-}));
-if ('IntersectionObserver' in window) {
-  const observer = new IntersectionObserver(entries => {
-    entries.forEach(entry => { if (entry.isIntersecting) { nav.querySelectorAll('a[href^="#"]').forEach(link => { if (link.hash === '#' + entry.target.id) link.setAttribute('aria-current', 'location'); else link.removeAttribute('aria-current'); }); } });
-  }, { rootMargin: '-15% 0px -60% 0px', threshold: 0 });
-  document.querySelectorAll('main section[id]').forEach(section => observer.observe(section));
+let album=[],current=0;
+function view(i){
+ current=(i+album.length)%album.length;const b=album[current],img=b.querySelector('img');
+ $('.view img').src=img.src;$('.view img').alt=img.alt;
+ $('.view').classList.toggle('rotate',b.classList.contains('turn'));
+ $('#title').textContent=img.alt+'  ·  '+(current+1)+' / '+album.length;
 }
-
-// Keep the original group photograph intact and orient it for display.
-function fitRotatedImage(img, container, angle) {
-  if (!angle) { img.removeAttribute('style'); return; }
-  if (!img.naturalWidth || !container.clientWidth || !container.clientHeight) return;
-  const scale = Math.min(container.clientWidth / img.naturalHeight, container.clientHeight / img.naturalWidth);
-  Object.assign(img.style, { position: 'absolute', left: '50%', top: '50%', width: `${img.naturalWidth * scale}px`, height: `${img.naturalHeight * scale}px`, maxWidth: 'none', maxHeight: 'none', transform: `translate(-50%, -50%) rotate(${angle}deg)` });
-}
-const rotatedPhotos = [...document.querySelectorAll('.rotate-photo')];
-function fitPhotographs() {
-  rotatedPhotos.forEach(button => fitRotatedImage(button.querySelector('img'), button, Number(button.dataset.rotate)));
-  if (lightbox.open) fitRotatedImage(lightboxImage, lightboxImage.parentElement, Number(lightboxImage.dataset.rotate || 0));
-}
-rotatedPhotos.forEach(button => button.querySelector('img').addEventListener('load', fitPhotographs));
-lightboxImage.addEventListener('load', fitPhotographs);
-window.addEventListener('resize', fitPhotographs);
-if ('ResizeObserver' in window) {
-  const photoResize = new ResizeObserver(fitPhotographs);
-  rotatedPhotos.forEach(button => photoResize.observe(button));
-  photoResize.observe(lightboxImage.parentElement);
-}
-fitPhotographs();
-
-// Pause on focus, pointer hover, manual navigation, or a hidden browser tab.
-const carousel = document.querySelector('.hero-carousel');
-const slides = [...carousel.querySelectorAll('.hero-slide')];
-const dots = [...carousel.querySelectorAll('[data-slide]')];
-const pauseButton = document.querySelector('#slide-pause');
-const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-let activeSlide = 0;
-let userPaused = motionPreference.matches;
-let hovered = false;
-let focused = false;
-let slideTimer;
-function scheduleSlides() {
-  clearInterval(slideTimer);
-  pauseButton.textContent = userPaused ? 'Play' : 'Pause';
-  pauseButton.setAttribute('aria-label', userPaused ? 'Play slideshow' : 'Pause slideshow');
-  carousel.querySelector('.hero-slides').setAttribute('aria-live', userPaused ? 'polite' : 'off');
-  if (!userPaused && !hovered && !focused && !document.hidden) slideTimer = setInterval(() => selectSlide(activeSlide + 1), 6500);
-}
-function selectSlide(index, manual = false) {
-  activeSlide = (index + slides.length) % slides.length;
-  slides.forEach((slide, i) => { slide.hidden = i !== activeSlide; });
-  dots.forEach((dot, i) => dot.setAttribute('aria-pressed', String(i === activeSlide)));
-  if (manual) { userPaused = true; scheduleSlides(); }
-}
-document.querySelector('#slide-previous').addEventListener('click', () => selectSlide(activeSlide - 1, true));
-document.querySelector('#slide-next').addEventListener('click', () => selectSlide(activeSlide + 1, true));
-dots.forEach(dot => dot.addEventListener('click', () => selectSlide(Number(dot.dataset.slide), true)));
-pauseButton.addEventListener('click', () => {
-  userPaused = !userPaused;
-  // An explicit Play request resumes even while this button retains focus/hover.
-  // A subsequent focus or pointer entry will suspend automatic movement again.
-  if (!userPaused) { focused = false; hovered = false; }
-  scheduleSlides();
+all('.photo').forEach(b=>b.onclick=()=>{
+ album=Array.from(b.closest('.grid,.pair').querySelectorAll('figure:not([hidden]) .photo'));
+ view(album.indexOf(b));dialog.showModal()
 });
-carousel.addEventListener('mouseenter', () => { hovered = true; scheduleSlides(); });
-carousel.addEventListener('mouseleave', () => { hovered = false; scheduleSlides(); });
-carousel.addEventListener('focusin', () => { focused = true; scheduleSlides(); });
-carousel.addEventListener('focusout', event => { if (!carousel.contains(event.relatedTarget)) { focused = false; scheduleSlides(); } });
-document.addEventListener('visibilitychange', scheduleSlides);
-motionPreference.addEventListener('change', event => { userPaused = event.matches; scheduleSlides(); });
-scheduleSlides();
+$('.close').onclick=()=>dialog.close();$('#back').onclick=()=>view(current-1);$('#forward').onclick=()=>view(current+1);
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+dialog.onkeydown=e=>{if(e.key==='ArrowRight')view(current+1);if(e.key==='ArrowLeft')view(current-1)};
